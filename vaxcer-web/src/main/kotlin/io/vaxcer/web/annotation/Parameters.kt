@@ -17,14 +17,18 @@ public annotation class PathVariable(val name: String = "")
 @MustBeDocumented
 public annotation class RequestParam(val name: String = "")
 
-/** Binds a header by its string name or [HttpHeader]. Omit both to derive the header name from the parameter. */
+/** Binds a header by its string name or [HttpHeader]. Omit both to infer a name such as `user-agent` from `userAgent`. */
 @Target(AnnotationTarget.VALUE_PARAMETER)
 @Retention(AnnotationRetention.RUNTIME)
 @MustBeDocumented
 public annotation class RequestHeader(val name: String = "", val header: HttpHeader = HttpHeader.PARAMETER_NAME)
 
-internal inline fun RequestHeader.resolveName(inferredName: () -> String): String {
-    if (header == HttpHeader.PARAMETER_NAME) return name.ifBlank(inferredName)
+private val HEADER_WORD_BOUNDARY = Regex("([a-z0-9])([A-Z])")
+
+internal fun RequestHeader.resolveName(parameterName: String): String {
+    if (header == HttpHeader.PARAMETER_NAME) return name.ifBlank {
+        parameterName.replace(HEADER_WORD_BOUNDARY, "$1-$2").lowercase()
+    }
     require(name.isEmpty()) { "Specify only one of name and header in @RequestHeader" }
     return header.fieldName
 }

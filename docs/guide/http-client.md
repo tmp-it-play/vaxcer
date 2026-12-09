@@ -32,6 +32,7 @@ class SignupService(private val users: UserClient)
 
 - 인터페이스의 요청 메서드는 모두 `suspend`로 선언하세요. 선언이 잘못되면 애플리케이션 시작 시 오류가 발생합니다.
 - 함수마다 매핑 어노테이션을 하나만 붙이세요. `@RequestMapping`을 쓰면 `methods = [HttpMethod.GET]`처럼 HTTP 메서드도 하나만 지정하세요. 헤더 이름에는 `@RequestHeader(header = HttpHeader.AUTHORIZATION)`처럼 enum을 쓸 수 있습니다.
+- 이름을 생략한 `@RequestHeader xTenantId: String`은 컨트롤러와 클라이언트 모두 `x-tenant-id`를 사용합니다. 기존 연동에서 `xTenantId`를 그대로 보내야 한다면 `@RequestHeader("xTenantId")`로 명시하세요.
 - `url`에는 설정값을 참조하는 `${...}` 표현식을 쓸 수 있습니다. Vaxel 이름은 `name`으로 지정합니다. 생략하면 인터페이스 이름의 첫 글자를 소문자로 바꾼 이름을 사용합니다.
 
 | 반환 타입 | 동작 |
@@ -66,6 +67,7 @@ class PaymentGateway(webClient: WebClient) {
 - `retrieve<T>()`는 성공 응답의 본문을 읽습니다. 상태 코드가 2xx 범위를 벗어나면 `WebClientResponseException(status, headers, body)` 예외를 던집니다.
 - `exchange()`는 상태 코드와 관계없이 `ClientResponse`를 반환합니다. 본문은 `body<T>()`나 `bodyAsString()`으로 읽고, 성공 여부는 `requireSuccess()`로 검사합니다.
 - 연결에 실패하거나 제한 시간을 초과하면 `WebClientRequestException`이 발생합니다.
+- JSON으로 읽을 응답 본문이 비어 있거나 요청한 타입과 맞지 않으면 `WebClientDecodingException`이 발생합니다. 게이트웨이에서는 이 예외를 `@ExceptionHandler`로 처리해 502를 반환할 수 있습니다.
 - `withBaseUrl`, `withHeader`는 연결 풀을 공유하는 새 클라이언트를 돌려줍니다.
 
 ## 설정

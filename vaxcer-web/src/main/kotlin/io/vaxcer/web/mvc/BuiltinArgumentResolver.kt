@@ -50,7 +50,7 @@ internal class BuiltinArgumentResolver(
             return requestParam(parameter, type, annotation.name.ifBlank { parameter.name })
         }
         parameter.annotation<RequestHeader>()?.let { annotation ->
-            val name = annotation.resolveName { toHeaderName(parameter.name) }
+            val name = annotation.resolveName(parameter.name)
             return if (type in COLLECTIONS) {
                 multiple(parameter, "header '$name'") { it.headers.getAll(name) }
             } else {
@@ -234,8 +234,5 @@ internal class BuiltinArgumentResolver(
         val COLLECTIONS: Set<KClass<*>> = setOf(List::class, Collection::class, Iterable::class, Set::class)
         val NDJSON_TYPES = setOf("application/x-ndjson", "application/jsonl", "application/json-lines")
         const val MAX_LINE = 10 * 1024 * 1024
-
-        /** Converts `userAgent` to `user-agent`. Header names are case-insensitive. */
-        fun toHeaderName(name: String): String = name.replace(Regex("([a-z0-9])([A-Z])"), "$1-$2").lowercase()
     }
 }

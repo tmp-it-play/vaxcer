@@ -1,5 +1,6 @@
 package io.vaxcer.web.mvc
 
+import io.vaxcer.runtime.BlockingDispatcher
 import io.vaxcer.web.http.HttpHeaders
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpResponse
@@ -8,7 +9,9 @@ import io.vaxcer.web.http.ResponseEntity
 import io.vaxcer.web.http.ServerSentEvent
 import io.vaxcer.web.json.JsonCodec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -16,7 +19,7 @@ import kotlin.reflect.KType
 /**
  * Converts a handler return value into an HTTP response.
  *
- * - `HttpResponse` is returned directly.
+ * - `HttpResponse` supplies its own status, headers, and body.
  * - `ResponseEntity` supplies the status and headers. Its body follows the rules below.
  * - `Unit` or null produces an empty body.
  * - `String` uses text/plain, `ByteArray` uses application/octet-stream, and other values use JSON.
@@ -30,6 +33,7 @@ internal class ReturnValueWriter(
     private val codec: JsonCodec,
     private val defaultStatus: HttpStatus,
     returnType: KType,
+    private val offload: Boolean,
 ) {
     private val returnsUnit = returnType.classifier == Unit::class
 
@@ -43,11 +47,18 @@ internal class ReturnValueWriter(
         if (bodyType?.classifier == Flow::class) bodyType.arguments.firstOrNull()?.type?.classifier as? KClass<*> else null
     }
 
-    fun write(value: Any?, request: HttpRequest): HttpResponse = when {
-        value is HttpResponse -> value
-        value is ResponseEntity<*> -> body(value.body, value.status, value.headers.copy(), request)
-        returnsUnit -> HttpResponse(defaultStatus)
-        else -> body(value, defaultStatus, HttpHeaders(), request)
+    fun write(value: Any?, request: HttpRequest): HttpResponse {
+        val response = when {
+            value is HttpResponse -> value
+            value is ResponseEntity<*> -> body(value.body, value.status, value.headers.copy(), request)
+            returnsUnit -> HttpResponse(defaultStatus)
+            else -> body(value, defaultStatus, HttpHeaders(), request)
+        }
+        val stream = response.stream
+        if (!offload || stream == null) return response
+        // A blocked socket must also slow down the producer on the worker pool.
+        val chunks = stream.flowOn(BlockingDispatcher.dispatcher).buffer(0)
+        return HttpResponse(response.status, response.headers, response.body, chunks)
     }
 
     private fun body(value: Any?, status: HttpStatus, headers: HttpHeaders, request: HttpRequest): HttpResponse {

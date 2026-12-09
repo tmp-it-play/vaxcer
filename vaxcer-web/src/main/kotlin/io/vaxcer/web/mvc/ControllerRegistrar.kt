@@ -112,7 +112,7 @@ public class ControllerRegistrar(
         val invoker = MethodInvoker(controller, function, offload, invokers.find(controller, function))
         count(invoker.isGenerated)
         val status = function.findAnnotation<ResponseStatus>()?.resolveStatus() ?: HttpStatus.OK
-        val writer = ReturnValueWriter(codec, status, function.returnType)
+        val writer = ReturnValueWriter(codec, status, function.returnType, offload)
 
         val invoke = HandlerChain { request ->
             val args = arrayOfNulls<Any?>(binders.size)

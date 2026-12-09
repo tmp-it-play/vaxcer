@@ -97,6 +97,7 @@ internal fun ResponseStatus.resolveStatus(): HttpStatus {
 /**
  * Marks a handler that calls blocking code such as JDBC, file I/O, or Thread.sleep.
  * The framework runs it on the blocking worker pool. Applied to a class, the annotation covers all its handlers.
+ * For a streaming response, the worker pool also runs the flow that produces the response body.
  *
  * Unannotated handlers run on the event loop, including suspend functions.
  * A blocking call on the event loop stalls every connection assigned to it.

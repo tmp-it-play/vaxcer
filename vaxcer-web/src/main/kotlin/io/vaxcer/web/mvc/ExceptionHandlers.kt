@@ -69,7 +69,7 @@ internal class ExceptionHandlerMethod(target: Any, function: KFunction<*>, codec
         val offload = function.hasAnnotation<Blocking>() || target::class.hasAnnotation<Blocking>()
         invoker = MethodInvoker(target, function, offload, invokers.find(target, function))
         val status = function.findAnnotation<ResponseStatus>()?.resolveStatus() ?: HttpStatus.OK
-        writer = ReturnValueWriter(codec, status, function.returnType)
+        writer = ReturnValueWriter(codec, status, function.returnType, offload)
     }
 
     suspend fun handle(request: HttpRequest, error: Throwable): HttpResponse {

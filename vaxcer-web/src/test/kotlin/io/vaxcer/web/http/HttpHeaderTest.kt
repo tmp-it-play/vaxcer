@@ -22,9 +22,10 @@ class HttpHeaderTest {
 
     @Test
     fun `distinguishes enum header names from explicit and inferred strings`() {
-        assertEquals("Authorization", RequestHeader(header = HttpHeader.AUTHORIZATION).resolveName { error("unused") })
-        assertEquals("X-Tenant", RequestHeader("X-Tenant").resolveName { error("unused") })
-        assertEquals("x-request-id", RequestHeader().resolveName { "x-request-id" })
-        assertFailsWith<IllegalArgumentException> { RequestHeader("X-Tenant", HttpHeader.HOST).resolveName { "host" } }
+        assertEquals("Authorization", RequestHeader(header = HttpHeader.AUTHORIZATION).resolveName("token"))
+        assertEquals("X-Tenant", RequestHeader("X-Tenant").resolveName("tenant"))
+        assertEquals("xTenantId", RequestHeader("xTenantId").resolveName("xTenantId"))
+        assertEquals("x-tenant-id", RequestHeader().resolveName("xTenantId"))
+        assertFailsWith<IllegalArgumentException> { RequestHeader("X-Tenant", HttpHeader.HOST).resolveName("host") }
     }
 }

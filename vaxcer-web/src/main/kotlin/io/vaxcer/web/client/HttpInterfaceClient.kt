@@ -162,7 +162,7 @@ public object HttpInterfaceClients {
                 val name = parameter.name ?: "arg${parameter.index}"
                 parameter.findAnnotation<PathVariable>()?.let { return Arg.Path(it.name.ifEmpty { name }) }
                 parameter.findAnnotation<RequestParam>()?.let { return Arg.Query(it.name.ifEmpty { name }) }
-                parameter.findAnnotation<RequestHeader>()?.let { return Arg.Header(it.resolveName { name }) }
+                parameter.findAnnotation<RequestHeader>()?.let { return Arg.Header(it.resolveName(name)) }
                 parameter.findAnnotation<RequestBody>()?.let { return Arg.Body }
                 throw IllegalArgumentException(
                     "$where: annotate parameter '$name' with @PathVariable, @RequestParam, @RequestHeader, or @RequestBody",

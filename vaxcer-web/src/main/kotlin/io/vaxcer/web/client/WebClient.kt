@@ -1,6 +1,7 @@
 package io.vaxcer.web.client
 
 import io.vaxcer.runtime.currentRequestContextOrNull
+import io.vaxcer.web.error.BindingException
 import io.vaxcer.web.http.HttpHeader
 import io.vaxcer.web.http.HttpHeaders
 import io.vaxcer.web.http.HttpMethod
@@ -238,14 +239,21 @@ public class ClientResponse internal constructor(
 
     public fun bodyAsString(): String = String(body, StandardCharsets.UTF_8)
 
-    /** Discards the body for `Unit`, returns text for `String` or bytes for `ByteArray`, and decodes other types as JSON. */
+    /**
+     * Discards the body for `Unit`, returns text for `String` or bytes for `ByteArray`, and decodes other types as JSON.
+     * Throws [WebClientDecodingException] if the response cannot supply the requested JSON value.
+     */
     public fun bodyAs(type: Type): Any? = when (type) {
         Unit::class.java, Void::class.java, Void.TYPE -> Unit
         String::class.java -> bodyAsString()
         ByteArray::class.java -> body
         else -> {
-            check(body.isNotEmpty()) { "Empty response body for $method $uri" }
-            codec.read(body, type)
+            if (body.isEmpty()) throw WebClientDecodingException(method, uri, "Empty response body")
+            try {
+                codec.read(body, type)
+            } catch (e: BindingException) {
+                throw WebClientDecodingException(method, uri, "Cannot decode response body as ${type.typeName}", e)
+            }
         }
     }
 
@@ -264,6 +272,14 @@ public class ClientResponse internal constructor(
 }
 
 public open class WebClientException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/** The response body could not be decoded as the requested type. */
+public class WebClientDecodingException(
+    public val method: HttpMethod,
+    public val uri: URI,
+    reason: String,
+    cause: Throwable? = null,
+) : WebClientException("$method $uri: $reason", cause)
 
 /** Indicates that the client failed to receive a response, for example after a connection failure or timeout. */
 public class WebClientRequestException(
