@@ -8,13 +8,16 @@ description: Flow 응답 (JSON 배열, NDJSON, SSE), 요청 본문 스트리밍,
 
 핸들러가 `Flow<T>`를 반환하면 서버는 각 요소가 준비되는 대로 HTTP 청크로 보냅니다. 응답 형식은 요소의 타입과 요청의 `Accept` 헤더로 결정합니다.
 
-| 조건 | 형식 |
+| 요소 타입 | 기본 응답 형식 |
 |---|---|
-| 요소가 `ServerSentEvent`, 또는 `Accept: text/event-stream` | SSE |
-| `Accept: application/x-ndjson` | 줄마다 JSON 하나 |
-| 요소가 `String` | `text/plain`, 받은 문자열 그대로 |
-| 요소가 `ByteArray` | `application/octet-stream`, 바이트 그대로 |
-| 그 밖 | JSON 배열 |
+| `ServerSentEvent` | `text/event-stream` (SSE) |
+| `String` | `text/plain`, 받은 문자열 그대로 |
+| `ByteArray` | `application/octet-stream`, 바이트 그대로 |
+| 그 밖 | `application/json`, JSON 배열 |
+
+`Accept`를 생략하거나 `*/*`만 보내면 기본 형식을 사용합니다. 일반 `Flow`는 SSE와 줄마다 JSON 하나를 담는 `application/x-ndjson`도 제공합니다. `Flow<ServerSentEvent<T>>`는 SSE만 제공합니다. `ResponseEntity`에 `Content-Type`을 직접 지정하면 해당 형식만 제공합니다.
+
+각 형식에는 가장 구체적으로 일치하는 범위의 가중치(`q`, 기본값 1)를 적용합니다. 서버는 가중치가 가장 높은 형식을 선택하고 `q=0`인 형식은 제외합니다. 예를 들어 `flowOf(1, 2)`에 `Accept: application/json, text/event-stream;q=0`을 보내면 본문은 `[1,2]`입니다. 허용한 형식이 하나도 없으면 서버는 `406 Not Acceptable`을 반환합니다. 캐시가 형식별로 응답을 구분할 수 있도록 스트리밍 응답에 `Vary: Accept`를 추가합니다.
 
 ```kotlin
 @GetMapping("/orders/export")

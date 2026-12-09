@@ -1,11 +1,14 @@
 package io.vaxcer.web.mvc
 
 import io.vaxcer.web.http.HttpHeaders
+import io.vaxcer.web.http.HttpHeader
 import io.vaxcer.web.http.HttpRequest
 import io.vaxcer.web.http.HttpResponse
 import io.vaxcer.web.http.HttpStatus
 import io.vaxcer.web.http.ResponseEntity
 import io.vaxcer.web.http.ServerSentEvent
+import io.vaxcer.web.http.StandardHttpStatus
+import io.vaxcer.web.error.ResponseStatusException
 import io.vaxcer.web.json.JsonCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -21,8 +24,8 @@ import kotlin.reflect.KType
  * - `Unit` or null produces an empty body.
  * - `String` uses text/plain, `ByteArray` uses application/octet-stream, and other values use JSON.
  * - `Flow<T>` streams the response in chunks.
- *   - [ServerSentEvent] elements or an Accept header containing `text/event-stream` select SSE.
- *   - An Accept header containing `application/x-ndjson` selects newline-delimited JSON.
+ *   - [ServerSentEvent] elements default to SSE. Other flows also offer SSE and newline-delimited JSON.
+ *   - The Accept header selects among the offered types. An explicit Content-Type limits the offer to that type.
  *   - `String` elements are sent as text/plain and `ByteArray` elements as raw bytes.
  *   - Other elements are streamed as a JSON array, starting with the opening bracket.
  */
@@ -65,19 +68,34 @@ internal class ReturnValueWriter(
     }
 
     private fun stream(source: Flow<*>, status: HttpStatus, headers: HttpHeaders, request: HttpRequest): HttpResponse {
-        val accept = request.headers[HttpHeaders.ACCEPT].orEmpty()
-        val (contentType, chunks) = when {
-            elementType == ServerSentEvent::class || accept.contains(SSE) -> {
+        val declared = headers[HttpHeaders.CONTENT_TYPE]
+        val offers = when {
+            declared != null -> listOf(declared)
+            elementType == ServerSentEvent::class -> listOf(SSE)
+            elementType == String::class -> listOf(TEXT, SSE, NDJSON)
+            elementType == ByteArray::class -> listOf(OCTET, SSE, NDJSON)
+            else -> listOf(JsonCodec.CONTENT_TYPE, SSE, NDJSON)
+        }
+        val contentType = preferredStreamContentType(request.headers.getAll(HttpHeaders.ACCEPT), offers)
+            ?: throw ResponseStatusException(StandardHttpStatus.NOT_ACCEPTABLE.httpStatus)
+        val chunks = when (contentType.substringBefore(';').trim().lowercase()) {
+            SSE -> {
                 headers["Cache-Control"] = "no-cache"
                 headers["X-Accel-Buffering"] = "no" // Disable nginx response buffering.
-                SSE to source.map { sse(it) }
+                source.map { sse(it) }
             }
-            accept.contains(NDJSON) -> NDJSON to source.map { codec.write(it) + NEWLINE }
-            elementType == String::class -> TEXT to source.map { (it as String).toByteArray(Charsets.UTF_8) }
-            elementType == ByteArray::class -> OCTET to source.map { it as ByteArray }
-            else -> JsonCodec.CONTENT_TYPE to jsonArray(source)
+            NDJSON -> source.map { codec.write(it) + NEWLINE }
+            else -> when (elementType) {
+                String::class -> source.map { (it as String).toByteArray(Charsets.UTF_8) }
+                ByteArray::class -> source.map { it as ByteArray }
+                else -> jsonArray(source)
+            }
         }
-        if (HttpHeaders.CONTENT_TYPE !in headers) headers[HttpHeaders.CONTENT_TYPE] = contentType
+        headers[HttpHeaders.CONTENT_TYPE] = contentType
+        val vary = headers.getAll(HttpHeader.VARY).flatMap { it.split(',') }.map { it.trim() }
+        if (vary.none { it == "*" || it.equals(HttpHeaders.ACCEPT, ignoreCase = true) }) {
+            headers.add(HttpHeader.VARY, HttpHeaders.ACCEPT)
+        }
         return HttpResponse(status, headers, stream = chunks)
     }
 
