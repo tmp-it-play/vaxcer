@@ -40,6 +40,7 @@ Registered 8 handlers, 8 with generated invokers
 - If KSP cannot generate a direct constructor or handler call, it reports the reason in the build log. vaxcer uses reflection for that Vaxel or handler.
   - vaxcer uses reflection for a `private` constructor, a constructor with default parameters or a `vararg` parameter, or a class with several constructors and no primary constructor.
   - vaxcer invokes a handler through reflection if it is `private`, uses a type variable or `vararg`, or has four or more parameters with default values.
+  - If a handler has a default parameter and shares its name with another method, vaxcer uses reflection to call the mapped overload.
 
 ## vaxcer.di.mode
 
