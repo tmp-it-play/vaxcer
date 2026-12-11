@@ -1,5 +1,6 @@
 package io.vaxcer.ksp
 
+import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.isPrivate
@@ -213,14 +214,17 @@ internal class VaxcerProcessor(
             return "ctx.value(${str(expression)}, typeOf<$rendered>(), ${str(description)}) as $rendered"
         }
         val qualifier = (parameter.annotation(QUALIFIER)?.argument("value") as? String)?.let(::str) ?: "null"
-        val declaration = actual(type)
-        val classifier = declaration.qualifiedName?.asString()
-        if (classifier in COLLECTIONS) {
-            val element = type.arguments.singleOrNull()?.type?.resolve() ?: throw Fallback("cannot determine the collection element type")
-            return "ctx.vaxels(r, ${classLiteral(element, description)}, $qualifier, ${str(description)})"
-        }
+        val expanded = expandAliases(type)
+        val collection = expanded.declaration.qualifiedName?.asString() in COLLECTIONS
+        val dependency = if (collection) {
+            val element = expanded.arguments.singleOrNull()?.type?.resolve() ?: throw Fallback("cannot determine the collection element type")
+            expandAliases(element)
+        } else expanded
+        if (dependency.arguments.any { it.variance != Variance.STAR }) throw Fallback("$description: parameterized dependency")
+        val literal = classLiteral(dependency, description)
+        if (collection) return "ctx.vaxels(r, $literal, $qualifier, ${str(description)})"
         val call = if (type.isMarkedNullable) "vaxelOrNull" else "vaxel"
-        return "ctx.$call(r, ${classLiteral(type, description)}, $qualifier, ${str(name)}, ${str(description)})"
+        return "ctx.$call(r, $literal, $qualifier, ${str(name)}, ${str(description)})"
     }
 
     private fun conditions(annotated: KSAnnotated): String {
@@ -258,11 +262,10 @@ internal class VaxcerProcessor(
         }
     }
 
-    private fun actual(type: KSType): KSDeclaration {
-        var declaration = type.declaration
-        while (declaration is KSTypeAlias) declaration = declaration.type.resolve().declaration
-        return declaration
-    }
+    private fun expandAliases(type: KSType): KSType =
+        (type.declaration as? KSTypeAlias)?.let { expandAliases(it.type.resolve()) } ?: type
+
+    private fun actual(type: KSType): KSDeclaration = expandAliases(type).declaration
 
     private fun classLiteral(type: KSType, where: String): String {
         val declaration = actual(type)
@@ -431,6 +434,24 @@ internal class VaxcerProcessor(
             val handlers = type.getAllFunctions().filter { function -> HANDLER_ANNOTATIONS.any { function.annotation(it) != null } }.toList()
             if (handlers.isEmpty() && type !in interfaces) continue
             visitClass(type, types, seen, ::visit)
+            val inheritedDefaults = handlers.filter { function ->
+                (function.parentDeclaration != type || Modifier.OVERRIDE in function.modifiers) && function.parameters.any { it.hasDefault }
+            }.map { it.simpleName.asString() }.toSet()
+            if (inheritedDefaults.isNotEmpty()) {
+                // Reflection searches the supertypes for the declaration that owns the default bridge.
+                for (supertype in type.getAllSuperTypes()) {
+                    val owner = actual(supertype) as? KSClassDeclaration ?: continue
+                    val name = binaryName(owner)
+                    if (NATIVE_SKIP_PREFIXES.any { name.startsWith(it) }) continue
+                    types += name
+                    if (owner.classKind == ClassKind.INTERFACE) {
+                        val hasDefaultBridge = owner.getDeclaredFunctions().any { method ->
+                            method.simpleName.asString() in inheritedDefaults && method.parameters.any { it.hasDefault }
+                        }
+                        if (hasDefaultBridge) types += "${name}\$DefaultImpls"
+                    }
+                }
+            }
             val functions = if (type in interfaces) type.getAllFunctions().filter { Modifier.ABSTRACT in it.modifiers || it.isAbstract } else handlers.asSequence()
             for (function in functions) {
                 function.parameters.forEach { visit(it.type.resolve()) }
