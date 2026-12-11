@@ -39,6 +39,7 @@ Registered 8 handlers, 8 with generated invokers
 - Apply KSP to each module that contains components. If vaxcer finds generated Vaxel definitions in the scanned packages, it skips classpath scanning.
 - If KSP cannot generate a direct constructor or handler call, it reports the reason in the build log. vaxcer uses reflection for that Vaxel or handler.
   - vaxcer uses reflection for a `private` constructor, a constructor with default parameters or a `vararg` parameter, or a class with several constructors and no primary constructor.
+  - If a constructor or `@Vaxel` factory method injects a dependency such as `Store<String>` or `List<Store<String>>`, vaxcer registers that component through reflection. Use `@Qualifier` to select among candidates that share the same raw type.
   - vaxcer invokes a handler through reflection if it is `private`, uses a type variable or `vararg`, or has four or more parameters with default values.
 
 ## vaxcer.di.mode

@@ -213,14 +213,17 @@ internal class VaxcerProcessor(
             return "ctx.value(${str(expression)}, typeOf<$rendered>(), ${str(description)}) as $rendered"
         }
         val qualifier = (parameter.annotation(QUALIFIER)?.argument("value") as? String)?.let(::str) ?: "null"
-        val declaration = actual(type)
-        val classifier = declaration.qualifiedName?.asString()
-        if (classifier in COLLECTIONS) {
-            val element = type.arguments.singleOrNull()?.type?.resolve() ?: throw Fallback("cannot determine the collection element type")
-            return "ctx.vaxels(r, ${classLiteral(element, description)}, $qualifier, ${str(description)})"
-        }
+        val expanded = expandAliases(type)
+        val collection = expanded.declaration.qualifiedName?.asString() in COLLECTIONS
+        val dependency = if (collection) {
+            val element = expanded.arguments.singleOrNull()?.type?.resolve() ?: throw Fallback("cannot determine the collection element type")
+            expandAliases(element)
+        } else expanded
+        if (dependency.arguments.any { it.variance != Variance.STAR }) throw Fallback("$description: parameterized dependency")
+        val literal = classLiteral(dependency, description)
+        if (collection) return "ctx.vaxels(r, $literal, $qualifier, ${str(description)})"
         val call = if (type.isMarkedNullable) "vaxelOrNull" else "vaxel"
-        return "ctx.$call(r, ${classLiteral(type, description)}, $qualifier, ${str(name)}, ${str(description)})"
+        return "ctx.$call(r, $literal, $qualifier, ${str(name)}, ${str(description)})"
     }
 
     private fun conditions(annotated: KSAnnotated): String {
@@ -258,11 +261,10 @@ internal class VaxcerProcessor(
         }
     }
 
-    private fun actual(type: KSType): KSDeclaration {
-        var declaration = type.declaration
-        while (declaration is KSTypeAlias) declaration = declaration.type.resolve().declaration
-        return declaration
-    }
+    private fun expandAliases(type: KSType): KSType =
+        (type.declaration as? KSTypeAlias)?.let { expandAliases(it.type.resolve()) } ?: type
+
+    private fun actual(type: KSType): KSDeclaration = expandAliases(type).declaration
 
     private fun classLiteral(type: KSType, where: String): String {
         val declaration = actual(type)
